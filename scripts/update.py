@@ -870,6 +870,19 @@ def main():
         if so:
             m["so"] = so
 
+    # Cote d'ouverture : premier relevé de chaque marché, de la même source (site Unibet ou flux international ;
+    # si la source change, on repart de zéro). L'app affiche ↑ / ↓ quand la cote actuelle s'en écarte.
+    for m in upcoming:
+        if not m.get("odds"):
+            continue
+        prev = previous.get(m["id"], {})
+        src = m.get("oddsSrc", "feed")
+        odds0 = dict(prev.get("odds0") or {}) if prev.get("odds0Src") == src else {}
+        for k, o in m["odds"].items():
+            if o and k not in odds0:
+                odds0[k] = o
+        m["odds0"], m["odds0Src"] = odds0, src
+
     # Résultats récents (score à 90 min) pour régler automatiquement les paris
     limit = now - timedelta(days=RESULTS_DAYS)
     results = {mid: regulation_score(m) for mid, m in cache.items() if parse_utc(m["t"]) >= limit}
