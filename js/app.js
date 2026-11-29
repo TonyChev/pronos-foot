@@ -1,5 +1,5 @@
-import { initStore, store, onBets, onTransactions, onUser, onSettings, onFunBets, onPlayers, isConfigured } from "./store.js?v=202611291400";
-import { setData, MATCH_MARKETS, TEAM_MARKETS, ALL_MARKETS, MARKETS, SHORT, isScorer, scorerId, isBoost, marketLabel, shortLabel, TARGET_ODDS, MAX_LEGS, MAX_CANDIDATES, MIN_SUGGESTION, matchLegs, findSuggestions, BOOST_MARGIN, BOOST_SAME_MATCH, BOOST_PLAYER_MARGIN, BOOST_GOOD, boostValue, poisson, PRIOR, rate, xrate, blend, freq, freqStats, atMost, estimate, estimateFrom, CALIBRATION, calibrate, UNIBET_MARGIN, unibetProb, doubtful, doubtfulOdds, THRESHOLDS, DEFAULT_THRESHOLDS, YES, MAYBE, level, AVOID, marketLevel, margin, SCORER_CALIBRATION, SCORER_MIN, SCORER_MARGIN, scorerProb } from "./model.js?v=202611291400";
+import { initStore, store, onBets, onTransactions, onUser, onSettings, onFunBets, onPlayers, isConfigured } from "./store.js?v=202611291600";
+import { setData, MATCH_MARKETS, TEAM_MARKETS, ALL_MARKETS, MARKETS, SHORT, isScorer, scorerId, isBoost, marketLabel, shortLabel, TARGET_ODDS, MAX_LEGS, MAX_CANDIDATES, MIN_SUGGESTION, matchLegs, findSuggestions, BOOST_MARGIN, BOOST_SAME_MATCH, BOOST_PLAYER_MARGIN, BOOST_GOOD, boostValue, poisson, PRIOR, rate, xrate, blend, freq, freqStats, atMost, estimate, estimateFrom, CALIBRATION, calibrate, UNIBET_MARGIN, unibetProb, doubtful, doubtfulOdds, THRESHOLDS, DEFAULT_THRESHOLDS, YES, MAYBE, level, AVOID, marketLevel, margin, SCORER_CALIBRATION, SCORER_MIN, SCORER_MARGIN, scorerProb } from "./model.js?v=202611291600";
 
 const STATUS_LABEL = { won: "Gagné", lost: "Perdu", pending: "En cours", void: "Remboursé" };
 const TX_LABEL = { deposit: "Crédit", withdraw: "Retrait", adjust: "Correction du solde" };
@@ -289,6 +289,7 @@ function showTable(cid, highlight) {
   $("#table-modal").showModal();
 }
 
+const ODDS_MOVE = 0.02;
 function matchCard(m) {
   const h = team(m.h), a = team(m.a);
   const c = comp(m.c);
@@ -309,10 +310,14 @@ function matchCard(m) {
   const oddBtn = (k) => {
     const o = m.odds?.[k];
     const p = hint(k);
+    // Flèche : la cote a monté (↑) ou baissé (↓) d'au moins 2 % depuis son premier relevé
+    const o0 = m.odds0?.[k];
+    const r = o && o0 ? o / o0 - 1 : 0;
+    const arrow = Math.abs(r) >= ODDS_MOVE ? `<i class="move" title="Cote d'ouverture ${fmtOdds(o0)}">${r > 0 ? "↑" : "↓"}</i>` : "";
     return `<button class="odd ${picked.has(k) ? "picked" : ""}" data-pick="${k}" data-id="${m.id}" ${!o || locked ? "disabled" : ""}
-      title="${esc(marketLabel(k, h.name, a.name))} — mes chances estimées : ${p ?? "–"}%">
+      title="${esc(marketLabel(k, h.name, a.name))} — mes chances estimées : ${p ?? "–"}%${o0 && o0 !== o ? ` — cote d'ouverture ${fmtOdds(o0)}` : ""}">
       <span class="odd-label">${esc(shortLabel(k, h.name, a.name))}</span>
-      <span class="odd-foot">${p === null ? "<span></span>" : pctSpan(p, "pct")}<b>${fmtOdds(o)}</b></span></button>`;
+      <span class="odd-foot">${p === null ? "<span></span>" : pctSpan(p, "pct")}<b>${arrow}${fmtOdds(o)}</b></span></button>`;
   };
   return `<article class="match ${open ? "open" : ""}" data-match="${m.id}">
     <div class="match-comp"><img src="${compLogo(m.c)}" alt="" loading="lazy">${c.flag} ${esc(c.name)} <span class="muted">· ${esc(c.country)}</span></div>
