@@ -55,7 +55,7 @@ export const firebaseConfig = {
 Ouvre l'adresse du site dans Chrome → menu ⋮ → **Ajouter à l'écran d'accueil**. L'app s'ouvre alors comme une application.
 
 ## Alertes sur le téléphone (facultatif)
-Une notification à chaque nouvelle cote boostée et à chaque nouveau pari « pour le plaisir » (jamais entre 23 h et 8 h).
+Une notification à chaque nouvelle cote boostée et à chaque nouveau pari « pour le plaisir » (jamais entre 22 h et 7 h).
 1. Dans l'app installée sur le téléphone : **Profil → 🔔 Alertes → Activer les alertes**, accepte les notifications.
 2. Touche **Copier mon code d'alerte**.
 3. Sur GitHub : **Settings → Secrets and variables → Actions → New repository secret**, nom `PUSH_CONFIG`, colle le code → **Add secret**.

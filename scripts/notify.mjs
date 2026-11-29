@@ -5,7 +5,7 @@
 //   et collé dans le secret GitHub PUSH_CONFIG. Sans ce secret, le script ne fait rien.
 // - Les suggestions et la valeur des boosts sont calculées avec le même modèle que l'app (js/model.js).
 // - data/notified.json garde ce qui a déjà été signalé, pour ne jamais prévenir deux fois du même pari.
-// - Rien n'est envoyé entre 23 h et 8 h (heure de Paris) : ces alertes partent au premier passage après 8 h.
+// - Rien n'est envoyé entre 22 h et 7 h (heure de Paris) : ces alertes partent au premier passage après 7 h.
 import fs from "node:fs";
 import webpush from "web-push";
 import { setData, findSuggestions, boostValue, shortLabel } from "../js/model.js";
@@ -15,7 +15,7 @@ const DATA_FILE = new URL("data/matches.json", ROOT);
 const SENT_FILE = new URL("data/notified.json", ROOT);
 const SITE = "https://tonychev.github.io/pronos-foot/";
 const TZ = "Europe/Paris";
-const QUIET = [23, 8];          // pas de notification de 23 h à 8 h
+const QUIET = [22, 7];          // pas de notification de 22 h à 7 h
 const KEEP_MS = 4 * 86400e3;    // un pari signalé est oublié 4 jours après (le match est joué depuis longtemps)
 
 const config = process.env.PUSH_CONFIG?.trim();
