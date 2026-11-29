@@ -54,6 +54,15 @@ export const firebaseConfig = {
 ### 4. Sur ton téléphone Android
 Ouvre l'adresse du site dans Chrome → menu ⋮ → **Ajouter à l'écran d'accueil**. L'app s'ouvre alors comme une application.
 
+## Alertes sur le téléphone (facultatif)
+Une notification à chaque nouvelle cote boostée et à chaque nouveau pari « pour le plaisir » (jamais entre 23 h et 8 h).
+1. Dans l'app installée sur le téléphone : **Profil → 🔔 Alertes → Activer les alertes**, accepte les notifications.
+2. Touche **Copier mon code d'alerte**.
+3. Sur GitHub : **Settings → Secrets and variables → Actions → New repository secret**, nom `PUSH_CONFIG`, colle le code → **Add secret**.
+
+Les alertes partent à la mise à jour automatique suivante (`scripts/notify.mjs`). Le code est secret : il contient la clé qui signe les notifications.
+Si tu changes de téléphone, refais ces 3 étapes (« Recréer le code », puis **Update secret**).
+
 ## Ajouter une compétition
 Dans `scripts/update.py`, ajoute une ligne à `COMPETITIONS` :
 - `id` : le nombre dans l'URL FotMob de la compétition (ex. `fotmob.com/leagues/53/...` → 53) ;
