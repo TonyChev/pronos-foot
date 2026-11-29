@@ -10,7 +10,7 @@ self.addEventListener("push", (e) => {
   e.waitUntil(self.registration.showNotification(msg.title || "Pronos Foot", {
     body: msg.body || "",
     icon: "icon-192.png",
-    badge: "icon-192.png",
+    badge: "badge-96.png",       // petite icône de la barre d'état Android : silhouette blanche du ballon
     tag: msg.tag,               // une alerte du même type remplace la précédente au lieu de s'empiler
     renotify: Boolean(msg.tag),
     data: { url: msg.url || "./" },
