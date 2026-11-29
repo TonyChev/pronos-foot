@@ -1,5 +1,5 @@
-import { initStore, store, onBets, onTransactions, onUser, onSettings, onFunBets, onPlayers, isConfigured } from "./store.js?v=202611291200";
-import { setData, MATCH_MARKETS, TEAM_MARKETS, ALL_MARKETS, MARKETS, SHORT, isScorer, scorerId, isBoost, marketLabel, shortLabel, TARGET_ODDS, MAX_LEGS, MAX_CANDIDATES, MIN_SUGGESTION, matchLegs, findSuggestions, BOOST_MARGIN, BOOST_SAME_MATCH, BOOST_PLAYER_MARGIN, BOOST_GOOD, boostValue, poisson, PRIOR, rate, xrate, blend, freq, freqStats, atMost, estimate, estimateFrom, CALIBRATION, calibrate, UNIBET_MARGIN, unibetProb, doubtful, doubtfulOdds, THRESHOLDS, DEFAULT_THRESHOLDS, YES, MAYBE, level, AVOID, marketLevel, margin, SCORER_CALIBRATION, SCORER_MIN, SCORER_MARGIN, scorerProb } from "./model.js?v=202611291200";
+import { initStore, store, onBets, onTransactions, onUser, onSettings, onFunBets, onPlayers, isConfigured } from "./store.js?v=202611291400";
+import { setData, MATCH_MARKETS, TEAM_MARKETS, ALL_MARKETS, MARKETS, SHORT, isScorer, scorerId, isBoost, marketLabel, shortLabel, TARGET_ODDS, MAX_LEGS, MAX_CANDIDATES, MIN_SUGGESTION, matchLegs, findSuggestions, BOOST_MARGIN, BOOST_SAME_MATCH, BOOST_PLAYER_MARGIN, BOOST_GOOD, boostValue, poisson, PRIOR, rate, xrate, blend, freq, freqStats, atMost, estimate, estimateFrom, CALIBRATION, calibrate, UNIBET_MARGIN, unibetProb, doubtful, doubtfulOdds, THRESHOLDS, DEFAULT_THRESHOLDS, YES, MAYBE, level, AVOID, marketLevel, margin, SCORER_CALIBRATION, SCORER_MIN, SCORER_MARGIN, scorerProb } from "./model.js?v=202611291400";
 
 const STATUS_LABEL = { won: "Gagné", lost: "Perdu", pending: "En cours", void: "Remboursé" };
 const TX_LABEL = { deposit: "Crédit", withdraw: "Retrait", adjust: "Correction du solde" };
@@ -1156,7 +1156,7 @@ function pushCardHTML() {
   return `<div class="card">
     <h2>🔔 Alertes</h2>
     <p class="hint">Une notification sur ce téléphone à chaque nouvelle cote boostée et à chaque nouveau pari « pour le plaisir ».
-      Vérifié à chaque mise à jour (toutes les 30 min environ), jamais entre 23 h et 8 h : ce qui arrive la nuit est envoyé à 8 h.</p>
+      Vérifié à chaque mise à jour (toutes les 30 min environ), jamais entre 22 h et 7 h : ce qui arrive la nuit est envoyé à 7 h.</p>
     ${body}
   </div>`;
 }
