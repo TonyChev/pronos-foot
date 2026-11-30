@@ -11,6 +11,7 @@ Le script est lancé par une GitHub Action. Il produit :
 
 Uniquement la bibliothèque standard Python : aucune dépendance à installer.
 """
+import copy
 import gzip
 import json
 import re
@@ -223,11 +224,13 @@ def collect_fotmob(now):
     teams = {}       # id -> nom
     finished = {}    # match id -> infos (sans les buts)
     upcoming = []
+    failed = set()   # compétitions que FotMob n'a pas renvoyées
 
     for comp in COMPETITIONS:
         d = get_json(f"{FOTMOB}/leagues?id={comp['id']}")
         if not d:
             log(f"[{comp['name']}] indisponible")
+            failed.add(comp["id"])
             continue
         comp["season"] = d.get("details", {}).get("selectedSeason")
         comp["table"] = parse_table(d)
@@ -298,7 +301,40 @@ def collect_fotmob(now):
         if res.get("p") and (parse_utc(f["t"]) >= played_limit or entry.get("so")):
             entry["p"] = res["p"]
         new_cache[mid] = entry
-    return teams, new_cache, upcoming, finished
+    # Compétition indisponible : on garde ses matchs déjà en cache au lieu de les perdre
+    for mid, e in old_matches.items():
+        if e.get("c") in failed and mid not in new_cache:
+            new_cache[mid] = e
+    return teams, new_cache, upcoming, finished, failed
+
+
+def reuse_previous(failed, prev_out, upcoming, teams, now):
+    """FotMob indisponible pour certaines compétitions : on reprend leurs matchs du relevé précédent
+    pour continuer à relever les cotes Unibet. Le statut est déduit de l'heure (score et minute non mis à jour)."""
+    prev_teams = prev_out.get("teams") or {}
+    nb = 0
+    for old in prev_out.get("matches") or []:
+        if old.get("c") not in failed or parse_utc(old["t"]) < now - WINDOW_BEFORE:
+            continue
+        if old["h"] not in prev_teams or old["a"] not in prev_teams:
+            continue
+        m = {k: old.get(k) for k in ("id", "c", "t", "h", "a", "started", "finished", "live", "score")}
+        m["started"] = bool(m["started"]) or parse_utc(m["t"]) <= now
+        if m["started"] and not m["finished"]:
+            m["live"] = None
+        if old.get("scorers"):
+            m["scorers"] = copy.deepcopy(old["scorers"])
+        m["_old"] = True
+        for tid in (m["h"], m["a"]):
+            teams[tid] = prev_teams[tid]["name"]
+        upcoming.append(m)
+        nb += 1
+    for c in COMPETITIONS:
+        if c["id"] in failed:
+            old = next((o for o in prev_out.get("competitions") or [] if o.get("id") == c["id"]), {})
+            c["season"] = old.get("season")
+            c["table"] = (prev_out.get("standings") or {}).get(str(c["id"]))
+    log(f"FotMob indisponible pour {len(failed)} compétitions : {nb} matchs repris du relevé précédent")
 
 
 def empty_stats():
@@ -519,7 +555,8 @@ def build_scorers(details, side, team_id, pstats, team_n):
 
 def attach_scorers(upcoming, stats, now):
     pstats = player_stats()
-    todo = [m for m in upcoming if not m["started"] and parse_utc(m["t"]) <= now + SCORERS_AHEAD]
+    # Matchs repris du relevé précédent (FotMob indisponible) : on garde leurs buteurs déjà calculés
+    todo = [m for m in upcoming if not m["started"] and not m.get("_old") and parse_utc(m["t"]) <= now + SCORERS_AHEAD]
     with ThreadPoolExecutor(max_workers=6) as ex:
         details = list(ex.map(lambda m: get_json(f"{FOTMOB}/matchDetails?matchId={m['id']}"), todo))
     nb = 0
@@ -834,11 +871,13 @@ def scorer_odds(m):
 def main():
     now = datetime.now(timezone.utc)
     DATA.mkdir(exist_ok=True)
-    teams, cache, upcoming, finished = collect_fotmob(now)
+    teams, cache, upcoming, finished, failed = collect_fotmob(now)
     # Cotes Unibet d'avant-match gardées dans le cache : elles serviront à mesurer la fiabilité de l'avis
-    previous = {}
-    if OUT_FILE.exists():
-        previous = {m["id"]: m for m in json.loads(OUT_FILE.read_text()).get("matches", [])}
+    prev_out = json.loads(OUT_FILE.read_text()) if OUT_FILE.exists() else {}
+    previous = {m["id"]: m for m in prev_out.get("matches", [])}
+    # FotMob en panne (tout ou partie) : les cotes Unibet continuent d'être relevées sur les matchs connus
+    if failed:
+        reuse_previous(failed, prev_out, upcoming, teams, now)
     prev_odds = {mid: m["odds"] for mid, m in previous.items() if m.get("odds")}
     for mid, odds in prev_odds.items():
         if mid in cache:
@@ -873,6 +912,7 @@ def main():
     # Cote d'ouverture : premier relevé de chaque marché, de la même source (site Unibet ou flux international ;
     # si la source change, on repart de zéro). L'app affiche ↑ / ↓ quand la cote actuelle s'en écarte.
     for m in upcoming:
+        m.pop("_old", None)
         if not m.get("odds"):
             continue
         prev = previous.get(m["id"], {})
@@ -902,10 +942,16 @@ def main():
         # Classements (officiels FotMob, sinon recalculés) et forme des équipes des matchs à venir
         "standings": {str(c["id"]): (c.get("table") or computed_table(cache, c["id"], teams)) for c in COMPETITIONS},
         "form": team_form(cache, involved, teams),
+        # Compétitions dont FotMob n'a rien renvoyé : matchs, scores et classements datent du relevé précédent
+        "fotmobDown": sorted(failed),
     }
     OUT_FILE.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")))
     CACHE_FILE.write_text(json.dumps({"matches": cache}, separators=(",", ":")))
     log(f"OK : {len(upcoming)} matchs à venir, {len(cache)} matchs en cache, {len(results)} résultats")
+    if failed:
+        # Avertissement visible dans l'onglet Actions, sans faire échouer le run (les cotes sont enregistrées)
+        print(f"::warning::FotMob indisponible pour {len(failed)}/{len(COMPETITIONS)} compétitions : "
+              "seules les cotes Unibet ont été mises à jour pour celles-ci.", flush=True)
 
 
 if __name__ == "__main__":
