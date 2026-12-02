@@ -22,10 +22,17 @@ const TZ = "Europe/Paris";
 const QUIET = [22, 7];          // pas de notification de 22 h à 7 h
 const KEEP_MS = 4 * 86400e3;    // un pari signalé est oublié 4 jours après (le match est joué depuis longtemps)
 
+// Deux canaux, utilisables ensemble ou séparément :
+// - PUSH_CONFIG : notifications de l'app via Chrome (code créé dans Profil → Alertes) ;
+// - NTFY_TOPIC  : nom secret d'un canal de l'appli Android « ntfy » (ntfy.sh), qui reçoit les alertes
+//   par sa propre connexion, sans dépendre de l'abonnement de Chrome.
 const config = process.env.PUSH_CONFIG?.trim();
-if (!config) { console.log("Alertes : secret PUSH_CONFIG absent, rien à envoyer."); process.exit(0); }
-let cfg;
-try { cfg = JSON.parse(config); } catch { console.error("Alertes : PUSH_CONFIG illisible (recrée le code dans l'app)."); process.exit(0); }
+const ntfyTopic = process.env.NTFY_TOPIC?.trim();
+if (!config && !ntfyTopic) { console.log("Alertes : ni PUSH_CONFIG ni NTFY_TOPIC, rien à envoyer."); process.exit(0); }
+let cfg = null;
+if (config) {
+  try { cfg = JSON.parse(config); } catch { console.error("Alertes : PUSH_CONFIG illisible (recrée le code dans l'app)."); }
+}
 
 // formatToParts : en français, format() renvoie « 07 h », que Number() lit comme NaN (heures calmes jamais appliquées)
 const hour = Number(new Intl.DateTimeFormat("fr-FR", { hour: "numeric", hourCycle: "h23", timeZone: TZ })
@@ -75,11 +82,24 @@ let status = {};
 try { status = JSON.parse(fs.readFileSync(STATUS_FILE, "utf8")); } catch { /* aucun échec connu */ }
 status.dead ??= {};
 
-webpush.setVapidDetails(SITE, cfg.vapid.publicKey, cfg.vapid.privateKey);
+// ntfy : envoi en JSON (les en-têtes HTTP ne supportent pas les accents)
+async function sendNtfy({ title, body, url }) {
+  const r = await fetch(process.env.NTFY_URL || "https://ntfy.sh/", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ topic: ntfyTopic, title, message: body, click: url, tags: ["soccer"], priority: 4 }),
+  });
+  if (!r.ok) throw new Error(`ntfy ${r.status} ${(await r.text()).slice(0, 200)}`);
+}
+
+if (cfg) webpush.setVapidDetails(SITE, cfg.vapid.publicKey, cfg.vapid.privateKey);
 for (const msg of messages) {
   const { keys, ...payload } = msg;
   let ok = false;
-  for (const sub of cfg.subs || []) {
+  if (ntfyTopic) {
+    try { await sendNtfy(payload); ok = true; } catch (e) { console.error(`Alertes : ntfy refusé (${e.message})`); }
+  }
+  for (const sub of cfg?.subs || []) {
     try {
       await webpush.sendNotification(sub, JSON.stringify(payload), { TTL: 6 * 3600, urgency: "high" });
       ok = true;
