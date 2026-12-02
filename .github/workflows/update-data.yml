@@ -67,9 +67,9 @@ jobs:
             # data/ tiennent sur une ligne : impossible de fusionner. On repart donc
             # de la version distante et on refait la collecte par-dessus.
             git fetch origin main
-            cp data/notified.json "$RUNNER_TEMP/" 2>/dev/null || true   # alertes déjà envoyées : à garder
+            cp data/notified.json data/push-status.json "$RUNNER_TEMP/" 2>/dev/null || true   # état des alertes : à garder
             git reset --hard origin/main
             python scripts/update.py
-            cp "$RUNNER_TEMP/notified.json" data/ 2>/dev/null || true
+            cp "$RUNNER_TEMP/notified.json" "$RUNNER_TEMP/push-status.json" data/ 2>/dev/null || true
           done
           exit 1
