@@ -7,23 +7,36 @@
 // - data/notified.json garde ce qui a déjà été signalé, pour ne jamais prévenir deux fois du même pari.
 // - Rien n'est envoyé entre 22 h et 7 h (heure de Paris) : ces alertes partent au premier passage après 7 h.
 import fs from "node:fs";
+import { createHash } from "node:crypto";
 import webpush from "web-push";
 import { setData, findSuggestions, boostValue, shortLabel } from "../js/model.js";
 
 const ROOT = new URL("..", import.meta.url);
 const DATA_FILE = new URL("data/matches.json", ROOT);
 const SENT_FILE = new URL("data/notified.json", ROOT);
+// Abonnements refusés par le service de notifications (404/410). L'app le lit pour prévenir qu'il faut
+// recréer le code. On n'y met qu'une empreinte de l'abonnement, jamais l'adresse elle-même.
+const STATUS_FILE = new URL("data/push-status.json", ROOT);
 const SITE = "https://tonychev.github.io/pronos-foot/";
 const TZ = "Europe/Paris";
 const QUIET = [22, 7];          // pas de notification de 22 h à 7 h
 const KEEP_MS = 4 * 86400e3;    // un pari signalé est oublié 4 jours après (le match est joué depuis longtemps)
 
+// Deux canaux, utilisables ensemble ou séparément :
+// - PUSH_CONFIG : notifications de l'app via Chrome (code créé dans Profil → Alertes) ;
+// - NTFY_TOPIC  : nom secret d'un canal de l'appli Android « ntfy » (ntfy.sh), qui reçoit les alertes
+//   par sa propre connexion, sans dépendre de l'abonnement de Chrome.
 const config = process.env.PUSH_CONFIG?.trim();
-if (!config) { console.log("Alertes : secret PUSH_CONFIG absent, rien à envoyer."); process.exit(0); }
-let cfg;
-try { cfg = JSON.parse(config); } catch { console.error("Alertes : PUSH_CONFIG illisible (recrée le code dans l'app)."); process.exit(0); }
+const ntfyTopic = process.env.NTFY_TOPIC?.trim();
+if (!config && !ntfyTopic) { console.log("Alertes : ni PUSH_CONFIG ni NTFY_TOPIC, rien à envoyer."); process.exit(0); }
+let cfg = null;
+if (config) {
+  try { cfg = JSON.parse(config); } catch { console.error("Alertes : PUSH_CONFIG illisible (recrée le code dans l'app)."); }
+}
 
-const hour = Number(new Intl.DateTimeFormat("fr-FR", { hour: "numeric", hourCycle: "h23", timeZone: TZ }).format(new Date()));
+// formatToParts : en français, format() renvoie « 07 h », que Number() lit comme NaN (heures calmes jamais appliquées)
+const hour = Number(new Intl.DateTimeFormat("fr-FR", { hour: "numeric", hourCycle: "h23", timeZone: TZ })
+  .formatToParts(new Date()).find((p) => p.type === "hour").value);
 if (hour >= QUIET[0] || hour < QUIET[1]) { console.log(`Alertes : ${hour} h à Paris, heures calmes.`); process.exit(0); }
 
 const data = JSON.parse(fs.readFileSync(DATA_FILE, "utf8"));
@@ -64,15 +77,35 @@ if (fresh.length) {
 }
 if (!messages.length) { console.log("Alertes : rien de nouveau."); process.exit(0); }
 
-webpush.setVapidDetails(SITE, cfg.vapid.publicKey, cfg.vapid.privateKey);
+const subId = (sub) => createHash("sha256").update(sub.endpoint || "").digest("hex").slice(0, 16);
+let status = {};
+try { status = JSON.parse(fs.readFileSync(STATUS_FILE, "utf8")); } catch { /* aucun échec connu */ }
+status.dead ??= {};
+
+// ntfy : envoi en JSON (les en-têtes HTTP ne supportent pas les accents)
+async function sendNtfy({ title, body, url }) {
+  const r = await fetch(process.env.NTFY_URL || "https://ntfy.sh/", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ topic: ntfyTopic, title, message: body, click: url, tags: ["soccer"], priority: 4 }),
+  });
+  if (!r.ok) throw new Error(`ntfy ${r.status} ${(await r.text()).slice(0, 200)}`);
+}
+
+if (cfg) webpush.setVapidDetails(SITE, cfg.vapid.publicKey, cfg.vapid.privateKey);
 for (const msg of messages) {
   const { keys, ...payload } = msg;
   let ok = false;
-  for (const sub of cfg.subs || []) {
+  if (ntfyTopic) {
+    try { await sendNtfy(payload); ok = true; } catch (e) { console.error(`Alertes : ntfy refusé (${e.message})`); }
+  }
+  for (const sub of cfg?.subs || []) {
     try {
       await webpush.sendNotification(sub, JSON.stringify(payload), { TTL: 6 * 3600, urgency: "high" });
       ok = true;
+      delete status.dead[subId(sub)];
     } catch (e) {
+      if ([404, 410].includes(e.statusCode)) status.dead[subId(sub)] = { code: e.statusCode, t: now };
       // 404 / 410 : abonnement expiré (app désinstallée, données effacées…) → recréer le code dans l'app
       console.error(`Alertes : envoi refusé (${e.statusCode || e.message})${[404, 410].includes(e.statusCode) ? " : abonnement expiré, recrée le code dans l'app" : ""}`);
     }
@@ -82,3 +115,4 @@ for (const msg of messages) {
   for (const k of keys) sent[k] = now;
 }
 fs.writeFileSync(SENT_FILE, JSON.stringify(sent));
+fs.writeFileSync(STATUS_FILE, JSON.stringify(status));

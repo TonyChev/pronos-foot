@@ -31,7 +31,7 @@ const state = {
   combosOpen: false,       // blocs « Pour le plaisir » et « Cotes boostées » repliés par défaut ;
   boostsOpen: false,       // seul un appui sur leur titre les déplie (jusqu'au prochain chargement de l'app)
   reliability: null,
-  pushStatus: null,        // alertes sur ce téléphone : "unsupported" | "denied" | "off" | "on"
+  pushStatus: null,        // alertes sur ce téléphone : "unsupported" | "denied" | "off" | "on" | "expired"
   pushConfig: null,        // code d'alerte à coller dans GitHub (en mémoire seulement, jamais enregistré)       // résultat de « Fiabilité de mes avis », calculé à la demande
   user: null,
 };
@@ -1095,16 +1095,33 @@ const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replac
 const repoUrl = () => (location.hostname.endsWith(".github.io") && location.pathname.split("/")[1]
   ? `https://github.com/${location.hostname.split(".")[0]}/${location.pathname.split("/")[1]}` : "https://github.com/TonyChev/pronos-foot");
 
-// "unsupported" | "denied" | "off" | "on"
+// L'abonnement de ce téléphone a-t-il été refusé (404/410) au dernier envoi ? (data/push-status.json, écrit par scripts/notify.mjs)
+async function subscriptionDead(sub) {
+  try {
+    const r = await fetch(`data/push-status.json?t=${Date.now()}`);
+    if (!r.ok) return false;
+    const { dead = {} } = await r.json();
+    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(sub.endpoint));
+    const id = [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 16);
+    return Boolean(dead[id]);
+  } catch { return false; }
+}
+
+// "unsupported" | "denied" | "off" | "on" | "expired"
 async function refreshPushStatus() {
   let st = "off";
   if (!pushSupported()) st = "unsupported";
   else if (Notification.permission === "denied") st = "denied";
   else if (Notification.permission === "granted") {
     const reg = await navigator.serviceWorker.register("sw.js");
-    st = (await reg.pushManager.getSubscription()) ? "on" : "off";
+    const sub = await reg.pushManager.getSubscription();
+    st = !sub ? "off" : (state.pushConfig || !(await subscriptionDead(sub))) ? "on" : "expired";
   }
-  if (st !== state.pushStatus) { state.pushStatus = st; if (state.view === "profile") renderProfile(); }
+  if (st !== state.pushStatus) {
+    state.pushStatus = st;
+    if (state.view === "profile") renderProfile();
+    if (st === "expired") toast("Alertes coupées : Profil → Alertes → Recréer le code");
+  }
 }
 
 async function enablePush() {
@@ -1137,6 +1154,10 @@ function pushCardHTML() {
     body = `<p class="hint warn">Ce navigateur ne gère pas les notifications. Sur Android, ouvre l'app installée depuis Chrome.</p>`;
   } else if (st === "denied") {
     body = `<p class="hint warn">Notifications bloquées. Autorise-les pour ce site dans les réglages de Chrome (cadenas à côté de l'adresse → Autorisations), puis recharge l'app.</p>`;
+  } else if (st === "expired") {
+    body = `<p class="hint warn">Les alertes n'arrivent plus : l'abonnement de ce téléphone a expiré (le navigateur l'a renouvelé ou ses données ont été effacées).
+        Recrée le code, puis recolle-le dans le secret PUSH_CONFIG de GitHub.</p>
+      <button class="btn" data-push-enable style="margin-top:8px">Recréer le code</button>`;
   } else if (st === "on" && state.pushConfig) {
     body = `<p class="small"><b>Dernière étape, à faire une seule fois :</b></p>
       <ol class="steps">
@@ -1154,7 +1175,8 @@ function pushCardHTML() {
         <button class="btn secondary" data-push-test>Tester</button>
         <button class="btn secondary" data-push-enable>Recréer le code</button>
       </div>
-      <p class="hint">« Recréer le code » seulement si tu changes de téléphone ou si les alertes n'arrivent plus : il faudra recoller le nouveau code dans GitHub.</p>`;
+      <p class="hint">« Recréer le code » seulement si tu changes de téléphone ou si les alertes n'arrivent plus : il faudra recoller le nouveau code dans GitHub.
+        « Tester » vérifie l'affichage sur ce téléphone, pas l'envoi depuis GitHub.</p>`;
   } else {
     body = `<button class="btn" data-push-enable>Activer les alertes</button>`;
   }
@@ -1349,7 +1371,13 @@ document.addEventListener("click", async (e) => {
     computeReliability().then((r) => { state.reliability = r; renderProfile(); })
       .catch((err) => { console.error(err); $("#reliability").innerHTML = `<p class="neg">Calcul impossible, réessaie.</p>`; });
   } else if (d.pushEnable !== undefined) {
-    enablePush().catch((err) => { console.error(err); toast(`Activation impossible (${err.message})`); });
+    enablePush().catch((err) => {
+      console.error(err);
+      // AbortError « push service error » : Chrome n'a pas obtenu d'abonnement auprès du service de Google (FCM)
+      toast(err.name === "AbortError"
+        ? "Chrome n'arrive pas à joindre son service de notifications : vérifie les services Google Play, puis réessaie"
+        : `Activation impossible (${err.message})`);
+    });
   } else if (d.pushTest !== undefined) {
     testPush().catch((err) => { console.error(err); toast("Test impossible"); });
   } else if (d.pushCopy !== undefined) {
