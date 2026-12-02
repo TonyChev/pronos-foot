@@ -1371,7 +1371,13 @@ document.addEventListener("click", async (e) => {
     computeReliability().then((r) => { state.reliability = r; renderProfile(); })
       .catch((err) => { console.error(err); $("#reliability").innerHTML = `<p class="neg">Calcul impossible, réessaie.</p>`; });
   } else if (d.pushEnable !== undefined) {
-    enablePush().catch((err) => { console.error(err); toast(`Activation impossible (${err.message})`); });
+    enablePush().catch((err) => {
+      console.error(err);
+      // AbortError « push service error » : Chrome n'a pas obtenu d'abonnement auprès du service de Google (FCM)
+      toast(err.name === "AbortError"
+        ? "Chrome n'arrive pas à joindre son service de notifications : vérifie les services Google Play, puis réessaie"
+        : `Activation impossible (${err.message})`);
+    });
   } else if (d.pushTest !== undefined) {
     testPush().catch((err) => { console.error(err); toast("Test impossible"); });
   } else if (d.pushCopy !== undefined) {
