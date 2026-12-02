@@ -30,9 +30,7 @@ const state = {
   combos: [],
   combosOpen: false,       // blocs « Pour le plaisir » et « Cotes boostées » repliés par défaut ;
   boostsOpen: false,       // seul un appui sur leur titre les déplie (jusqu'au prochain chargement de l'app)
-  reliability: null,
-  pushStatus: null,        // alertes sur ce téléphone : "unsupported" | "denied" | "off" | "on" | "expired"
-  pushConfig: null,        // code d'alerte à coller dans GitHub (en mémoire seulement, jamais enregistré)       // résultat de « Fiabilité de mes avis », calculé à la demande
+  reliability: null,       // résultat de « Fiabilité de mes avis », calculé à la demande
   user: null,
 };
 
@@ -1084,114 +1082,9 @@ function bilanHTML() {
 const OWNER = "anthony.chev@gmail.com";
 const isOwner = () => !isConfigured || state.user?.email === OWNER;
 
-// ================================================================ Alertes (notifications de l'app)
-// La mise à jour automatique (GitHub Actions, scripts/notify.mjs) envoie une notification à chaque nouvelle
-// cote boostée et à chaque nouveau pari « pour le plaisir ». Pour cela, elle a besoin d'un « code d'alerte »
-// créé ici et collé dans le secret GitHub PUSH_CONFIG : une paire de clés (VAPID) générée sur ce téléphone
-// et l'abonnement aux notifications de ce téléphone. Ce code n'est enregistré nulle part ailleurs.
-
-const pushSupported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window && window.isSecureContext;
-const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-const repoUrl = () => (location.hostname.endsWith(".github.io") && location.pathname.split("/")[1]
-  ? `https://github.com/${location.hostname.split(".")[0]}/${location.pathname.split("/")[1]}` : "https://github.com/TonyChev/pronos-foot");
-
-// L'abonnement de ce téléphone a-t-il été refusé (404/410) au dernier envoi ? (data/push-status.json, écrit par scripts/notify.mjs)
-async function subscriptionDead(sub) {
-  try {
-    const r = await fetch(`data/push-status.json?t=${Date.now()}`);
-    if (!r.ok) return false;
-    const { dead = {} } = await r.json();
-    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(sub.endpoint));
-    const id = [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 16);
-    return Boolean(dead[id]);
-  } catch { return false; }
-}
-
-// "unsupported" | "denied" | "off" | "on" | "expired"
-async function refreshPushStatus() {
-  let st = "off";
-  if (!pushSupported()) st = "unsupported";
-  else if (Notification.permission === "denied") st = "denied";
-  else if (Notification.permission === "granted") {
-    const reg = await navigator.serviceWorker.register("sw.js");
-    const sub = await reg.pushManager.getSubscription();
-    st = !sub ? "off" : (state.pushConfig || !(await subscriptionDead(sub))) ? "on" : "expired";
-  }
-  if (st !== state.pushStatus) {
-    state.pushStatus = st;
-    if (state.view === "profile") renderProfile();
-    if (st === "expired") toast("Alertes coupées : Profil → Alertes → Recréer le code");
-  }
-}
-
-async function enablePush() {
-  if (!pushSupported()) return toast("Notifications impossibles sur ce navigateur");
-  if (await Notification.requestPermission() !== "granted") { await refreshPushStatus(); return toast("Notifications refusées"); }
-  const reg = await navigator.serviceWorker.register("sw.js");
-  await navigator.serviceWorker.ready;
-  // Nouvelle paire de clés à chaque activation : l'ancien abonnement (lié à l'ancienne clé) est remplacé
-  const keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"]);
-  const pub = await crypto.subtle.exportKey("raw", keys.publicKey);
-  const { d } = await crypto.subtle.exportKey("jwk", keys.privateKey);
-  const old = await reg.pushManager.getSubscription();
-  if (old) await old.unsubscribe();
-  const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: pub });
-  state.pushConfig = JSON.stringify({ vapid: { publicKey: b64url(pub), privateKey: d }, subs: [sub.toJSON()] });
-  state.pushStatus = "on";
-  renderProfile();
-  toast("Alertes activées : copie le code et colle-le dans GitHub");
-}
-
-async function testPush() {
-  const reg = await navigator.serviceWorker.ready;
-  await reg.showNotification("Pronos Foot", { body: "Les alertes s'affichent bien sur ce téléphone ✔", icon: "icon-192.png", badge: "badge-96.png" });
-}
-
-function pushCardHTML() {
-  const st = state.pushStatus;
-  let body;
-  if (st === "unsupported") {
-    body = `<p class="hint warn">Ce navigateur ne gère pas les notifications. Sur Android, ouvre l'app installée depuis Chrome.</p>`;
-  } else if (st === "denied") {
-    body = `<p class="hint warn">Notifications bloquées. Autorise-les pour ce site dans les réglages de Chrome (cadenas à côté de l'adresse → Autorisations), puis recharge l'app.</p>`;
-  } else if (st === "expired") {
-    body = `<p class="hint warn">Les alertes n'arrivent plus : l'abonnement de ce téléphone a expiré (le navigateur l'a renouvelé ou ses données ont été effacées).
-        Recrée le code, puis recolle-le dans le secret PUSH_CONFIG de GitHub.</p>
-      <button class="btn" data-push-enable style="margin-top:8px">Recréer le code</button>`;
-  } else if (st === "on" && state.pushConfig) {
-    body = `<p class="small"><b>Dernière étape, à faire une seule fois :</b></p>
-      <ol class="steps">
-        <li><button class="btn" data-push-copy>Copier mon code d'alerte</button></li>
-        <li>Ouvre <a href="${repoUrl()}/settings/secrets/actions" target="_blank" rel="noopener">les secrets de ton dépôt GitHub</a>.</li>
-        <li>Touche <b>New repository secret</b>. Nom : <b>PUSH_CONFIG</b>. Colle le code dans <i>Secret</i>, puis <b>Add secret</b>.
-          <span class="muted">(S'il existe déjà : ouvre PUSH_CONFIG, ✏️, colle, <b>Update secret</b>.)</span></li>
-      </ol>
-      <p class="hint">Ce code est secret : ne le partage pas. Il n'est gardé nulle part ailleurs ; si tu le perds avant de l'avoir collé, recrée-le.</p>
-      <textarea id="push-box" class="export-box" readonly hidden></textarea>
-      <button class="btn secondary" data-push-test style="margin-top:8px">Tester une notification</button>`;
-  } else if (st === "on") {
-    body = `<p class="small">✔ Alertes activées sur ce téléphone.</p>
-      <div class="grid2" style="margin-top:8px">
-        <button class="btn secondary" data-push-test>Tester</button>
-        <button class="btn secondary" data-push-enable>Recréer le code</button>
-      </div>
-      <p class="hint">« Recréer le code » seulement si tu changes de téléphone ou si les alertes n'arrivent plus : il faudra recoller le nouveau code dans GitHub.
-        « Tester » vérifie l'affichage sur ce téléphone, pas l'envoi depuis GitHub.</p>`;
-  } else {
-    body = `<button class="btn" data-push-enable>Activer les alertes</button>`;
-  }
-  return `<div class="card">
-    <h2>🔔 Alertes</h2>
-    <p class="hint">Une notification sur ce téléphone à chaque nouvelle cote boostée et à chaque nouveau pari « pour le plaisir ».
-      Vérifié à chaque mise à jour (toutes les 30 min environ), jamais entre 22 h et 7 h : ce qui arrive la nuit est envoyé à 7 h.</p>
-    ${body}
-  </div>`;
-}
-
 function ownerToolsHTML() {
   if (!isOwner()) return "";
-  return `${pushCardHTML()}
-  <div class="card">
+  return `<div class="card">
     <h2>Fiabilité de mes avis</h2>
     <p class="hint">Je rejoue mes avis sur tous les matchs terminés de la saison, chacun avec les seuls matchs joués avant lui,
       et je compare mes chances annoncées aux vrais résultats.</p>
@@ -1370,20 +1263,6 @@ document.addEventListener("click", async (e) => {
     $("#reliability").innerHTML = `<p class="muted small">Calcul en cours…</p>`;
     computeReliability().then((r) => { state.reliability = r; renderProfile(); })
       .catch((err) => { console.error(err); $("#reliability").innerHTML = `<p class="neg">Calcul impossible, réessaie.</p>`; });
-  } else if (d.pushEnable !== undefined) {
-    enablePush().catch((err) => {
-      console.error(err);
-      // AbortError « push service error » : Chrome n'a pas obtenu d'abonnement auprès du service de Google (FCM)
-      toast(err.name === "AbortError"
-        ? "Chrome n'arrive pas à joindre son service de notifications : vérifie les services Google Play, puis réessaie"
-        : `Activation impossible (${err.message})`);
-    });
-  } else if (d.pushTest !== undefined) {
-    testPush().catch((err) => { console.error(err); toast("Test impossible"); });
-  } else if (d.pushCopy !== undefined) {
-    const box = $("#push-box");
-    navigator.clipboard.writeText(state.pushConfig).then(() => toast("Code copié : colle-le dans GitHub"))
-      .catch(() => { box.hidden = false; box.value = state.pushConfig; box.select(); toast("Sélectionne le code et copie-le"); });
   } else if (d.exportBets !== undefined) {
     const text = exportBets(d.exportBets === FUN ? FUN : "real");
     const box = $("#export-box");
@@ -1487,7 +1366,8 @@ async function main() {
     return;
   }
   await storeReady;
-  refreshPushStatus().catch(console.error);
+  // Les notifications ont été remplacées par un e-mail : on retire le service worker (et son abonnement) des téléphones
+  navigator.serviceWorker?.getRegistrations().then((regs) => regs.forEach((r) => r.unregister())).catch(console.error);
   renderBets();
   persistScores(state.bets);
   // Retour sur l'app (onglet resté ouvert, téléphone) : on reprend les derniers résultats et cotes

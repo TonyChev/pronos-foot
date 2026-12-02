@@ -42,18 +42,16 @@ jobs:
         if: steps.fresh.outputs.skip != 'true'
         with:
           node-version: "22"
-      # Notifications sur le téléphone (nouvelles cotes boostées et paris « pour le plaisir »).
-      # Sans le secret PUSH_CONFIG (créé dans l'app : Profil → Alertes) ni NTFY_TOPIC (canal de l'appli ntfy),
-      # le script ne fait rien.
+      # E-mail d'alerte (nouvelles cotes boostées et paris « pour le plaisir »).
+      # Sans le secret GMAIL_APP_PASSWORD (mot de passe d'application Google), le script ne fait rien.
       # Une erreur ici ne bloque jamais l'enregistrement des données.
       - name: Alertes
         if: steps.fresh.outputs.skip != 'true'
         continue-on-error: true
         env:
-          PUSH_CONFIG: ${{ secrets.PUSH_CONFIG }}
-          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
         run: |
-          npm install --silent --no-save --no-package-lock web-push@3.6.7
+          npm install --silent --no-save --no-package-lock nodemailer@10.6.3
           node scripts/notify.mjs
       - name: Enregistrement
         if: steps.fresh.outputs.skip != 'true'
@@ -69,9 +67,9 @@ jobs:
             # data/ tiennent sur une ligne : impossible de fusionner. On repart donc
             # de la version distante et on refait la collecte par-dessus.
             git fetch origin main
-            cp data/notified.json data/push-status.json "$RUNNER_TEMP/" 2>/dev/null || true   # état des alertes : à garder
+            cp data/notified.json "$RUNNER_TEMP/" 2>/dev/null || true   # alertes déjà envoyées : à garder
             git reset --hard origin/main
             python scripts/update.py
-            cp "$RUNNER_TEMP/notified.json" "$RUNNER_TEMP/push-status.json" data/ 2>/dev/null || true
+            cp "$RUNNER_TEMP/notified.json" data/ 2>/dev/null || true
           done
           exit 1

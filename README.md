@@ -54,14 +54,14 @@ export const firebaseConfig = {
 ### 4. Sur ton téléphone Android
 Ouvre l'adresse du site dans Chrome → menu ⋮ → **Ajouter à l'écran d'accueil**. L'app s'ouvre alors comme une application.
 
-## Alertes sur le téléphone (facultatif)
-Une notification à chaque nouvelle cote boostée et à chaque nouveau pari « pour le plaisir » (jamais entre 22 h et 7 h).
-1. Dans l'app installée sur le téléphone : **Profil → 🔔 Alertes → Activer les alertes**, accepte les notifications.
-2. Touche **Copier mon code d'alerte**.
-3. Sur GitHub : **Settings → Secrets and variables → Actions → New repository secret**, nom `PUSH_CONFIG`, colle le code → **Add secret**.
+## Alertes par e-mail (facultatif)
+Un e-mail à chaque nouvelle cote boostée et à chaque nouveau pari « pour le plaisir » (jamais entre 22 h et 7 h : ce qui arrive la nuit part à 7 h).
+Il part du compte Gmail du propriétaire, vers lui-même (`scripts/notify.mjs`).
+1. Active la **validation en deux étapes** sur le compte Google (myaccount.google.com → Sécurité).
+2. Crée un **mot de passe d'application** : myaccount.google.com/apppasswords → nom « Pronos Foot » → **Créer**. Copie les 16 lettres.
+3. Sur GitHub : **Settings → Secrets and variables → Actions → New repository secret**, nom `GMAIL_APP_PASSWORD`, colle les 16 lettres → **Add secret**.
 
-Les alertes partent à la mise à jour automatique suivante (`scripts/notify.mjs`). Le code est secret : il contient la clé qui signe les notifications.
-Si tu changes de téléphone, refais ces 3 étapes (« Recréer le code », puis **Update secret**).
+Si tu changes le mot de passe du compte Google, le mot de passe d'application est révoqué : recrée-le et mets à jour le secret.
 
 ## Ajouter une compétition
 Dans `scripts/update.py`, ajoute une ligne à `COMPETITIONS` :
