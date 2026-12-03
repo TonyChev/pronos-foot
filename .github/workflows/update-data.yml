@@ -44,14 +44,16 @@ jobs:
           node-version: "22"
       # E-mail d'alerte (nouvelles cotes boostées et paris « pour le plaisir »).
       # Sans le secret GMAIL_APP_PASSWORD (mot de passe d'application Google), le script ne fait rien.
+      # FIREBASE_SERVICE_ACCOUNT (clé de service Firebase) : lecture de mes paris pour ne pas annoncer ceux déjà joués.
       # Une erreur ici ne bloque jamais l'enregistrement des données.
       - name: Alertes
         if: steps.fresh.outputs.skip != 'true'
         continue-on-error: true
         env:
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
-          npm install --silent --no-save --no-package-lock nodemailer@10.6.3
+          npm install --silent --no-save --no-package-lock nodemailer@10.6.3 firebase-admin@14.5.1
           node scripts/notify.mjs
       - name: Enregistrement
         if: steps.fresh.outputs.skip != 'true'

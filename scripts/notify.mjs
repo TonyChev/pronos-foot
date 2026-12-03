@@ -6,6 +6,9 @@
 // - Toutes les nouveautés d'un passage sont regroupées dans un seul e-mail.
 // - Les suggestions et la valeur des boosts sont calculées avec le même modèle que l'app (js/model.js).
 // - data/notified.json garde ce qui a déjà été signalé, pour ne jamais prévenir deux fois du même pari.
+// - Avec le secret FIREBASE_SERVICE_ACCOUNT (clé de compte de service Firebase), le script lit mes paris
+//   et mes réglages dans Firestore et applique les mêmes filtres que l'app : pas de cote boostée déjà jouée
+//   ou masquée (« Pas pour moi »), pas de pari « pour le plaisir » sur un match déjà joué en argent réel.
 // - Rien n'est envoyé entre 22 h et 7 h (heure de Paris) : ces alertes partent au premier passage après 7 h.
 import fs from "node:fs";
 import nodemailer from "nodemailer";
@@ -43,12 +46,44 @@ const when = (d) => `${day(d) === today ? "Auj." : day(d) === tomorrow ? "Demain
 const odds = (o) => Number(o).toFixed(2);
 const team = (id) => data.teams[id].name;
 
+// Mes paris et réglages (Firestore), pour ne pas annoncer ce que l'app n'affiche plus.
+// Si la lecture échoue, on n'envoie rien : ce sera retenté au passage suivant (mieux qu'un e-mail sur des paris déjà joués).
+async function myAccount() {
+  const key = process.env.FIREBASE_SERVICE_ACCOUNT?.trim();
+  if (!key) {
+    console.log("Alertes : secret FIREBASE_SERVICE_ACCOUNT absent, les paris déjà joués ne sont pas exclus.");
+    return { bets: [], settings: {} };
+  }
+  try {
+    const { initializeApp, cert } = await import("firebase-admin/app");
+    const { getAuth } = await import("firebase-admin/auth");
+    const { getFirestore } = await import("firebase-admin/firestore");
+    const app = initializeApp({ credential: cert(JSON.parse(key)) });
+    const { uid } = await getAuth(app).getUserByEmail(MAIL);
+    const db = getFirestore(app);
+    const [bets, prefs] = await Promise.all([db.collection(`users/${uid}/bets`).get(), db.doc(`users/${uid}/settings/prefs`).get()]);
+    return { bets: bets.docs.map((d) => d.data()), settings: prefs.data() || {} };
+  } catch (e) {
+    console.error(`Alertes : lecture de mes paris impossible (${e.code || e.message}), rien envoyé ce passage.`);
+    process.exit(0);
+  }
+}
+const account = await myAccount();
+const betMatches = (bets) => new Set(bets.flatMap((b) => (b.selections || []).map((s) => String(s.matchId))));
+// Comme l'app : une cote boostée disparaît dès qu'elle est jouée (quel que soit le portefeuille) ou masquée…
+const boostTaken = betMatches(account.bets);
+const declined = new Set((account.settings.declinedBoosts || []).map(String));
+// … et un match déjà dans un pari réel n'est plus proposé « pour le plaisir » (les paris Freebet ne comptent pas)
+const realTaken = betMatches(account.bets.filter((b) => b.wallet !== "fun"));
+
 // Cotes boostées affichées dans l'app (valeur positive), pas encore signalées
 const boosts = (data.boosts || []).filter((b) => new Date(b.t) > now)
+  .filter((b) => !boostTaken.has(`cb:${b.id}`) && !declined.has(String(b.id)))
   .map((b) => ({ ...b, ...boostValue(b) })).filter((b) => b.edge >= 0 && !sent[`cb:${b.id}`]);
 
 // Paris « pour le plaisir » d'aujourd'hui et de demain, pas encore signalés
-const matches = data.matches.filter((m) => !m.started && !m.finished && new Date(m.t) > now && [today, tomorrow].includes(day(m.t)));
+const matches = data.matches.filter((m) => !m.started && !m.finished && new Date(m.t) > now && [today, tomorrow].includes(day(m.t))
+  && !realTaken.has(String(m.id)));
 const fresh = findSuggestions(matches).filter((c) => c.legs.some((l) => !sent[`${l.m.id}:${l.k}`]));
 
 const messages = boosts.map((b) => ({
