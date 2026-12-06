@@ -56,7 +56,6 @@ COMPETITIONS = [
     {"id": 10216, "name": "Ligue Conférence", "country": "Europe", "flag": "🇪🇺", "kambi": (None, r"^Conference League$")},
 ]
 
-FOTMOB = "https://www.fotmob.com/api/data"
 KAMBI = "https://eu-offering-api.kambicdn.com/offering/v2018/ub"
 KAMBI_PARAMS = "lang=fr_FR&market=FR"
 BOOST_PAGE = "https://www.unibet.fr/cotes-boostees"
@@ -123,6 +122,26 @@ def get_html(url):
     return body.decode("utf8")
 
 
+def get_fotmob(path, retries=3):
+    """Données FotMob. L'API (/api/data/...) répond 401 depuis décembre 2026 : on lit le JSON
+    public intégré aux pages du site (__NEXT_DATA__), qui a la même structure que l'API."""
+    url = f"https://www.fotmob.com/{path}"
+    for attempt in range(retries):
+        try:
+            m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', get_html(url), re.S)
+            if not m:
+                raise ValueError("__NEXT_DATA__ absent")
+            d = json.loads(m.group(1))["props"]["pageProps"]
+            if not d or d.get("error"):
+                raise ValueError("page vide")
+            return d
+        except Exception as e:  # noqa: BLE001
+            if attempt == retries - 1:
+                log(f"  échec {url}: {e}")
+                return None
+            time.sleep(2 * (attempt + 1))
+
+
 def page_state(html):
     """Données embarquées dans une page publique du site Unibet."""
     return json.loads(re.search(r'<script[^>]*id="serverApp-state"[^>]*>(.*?)</script>', html, re.S).group(1))
@@ -183,7 +202,7 @@ def played_ids(lineup):
 def fetch_goals(match_id):
     """Buts du temps réglementaire : liste de [minute, 1 si domicile sinon 0, id du buteur (0 = contre son camp)],
     plus la liste des joueurs entrés en jeu."""
-    d = get_json(f"{FOTMOB}/matchDetails?matchId={match_id}")
+    d = get_fotmob(f"match/{match_id}")
     if not d:
         return None
     try:
@@ -227,7 +246,7 @@ def collect_fotmob(now):
     failed = set()   # compétitions que FotMob n'a pas renvoyées
 
     for comp in COMPETITIONS:
-        d = get_json(f"{FOTMOB}/leagues?id={comp['id']}")
+        d = get_fotmob(f"leagues/{comp['id']}/overview")
         if not d:
             log(f"[{comp['name']}] indisponible")
             failed.add(comp["id"])
@@ -558,7 +577,7 @@ def attach_scorers(upcoming, stats, now):
     # Matchs repris du relevé précédent (FotMob indisponible) : on garde leurs buteurs déjà calculés
     todo = [m for m in upcoming if not m["started"] and not m.get("_old") and parse_utc(m["t"]) <= now + SCORERS_AHEAD]
     with ThreadPoolExecutor(max_workers=6) as ex:
-        details = list(ex.map(lambda m: get_json(f"{FOTMOB}/matchDetails?matchId={m['id']}"), todo))
+        details = list(ex.map(lambda m: get_fotmob(f"match/{m['id']}"), todo))
     nb = 0
     for m, d in zip(todo, details):
         if not d:
