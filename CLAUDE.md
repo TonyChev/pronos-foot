@@ -9,3 +9,8 @@
   (en-tête « export FREEBET ») et demande une analyse. Cette analyse reste à part et ne change rien
   aux conseils sur l'argent réel.
 - Dans le code, tout calcul sur l'argent réel filtre avec `inWallet("real")` / `wallet("real")`.
+
+## Mise en production
+
+- Toujours pousser directement sur `main` (production) une fois un développement terminé et testé,
+  sans demander de confirmation. Lancer ensuite la mise à jour des données si le changement la concerne.
