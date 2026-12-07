@@ -901,6 +901,11 @@ def main():
     for mid, odds in prev_odds.items():
         if mid in cache:
             cache[mid]["o"] = odds
+            # Cote d'ouverture (premier relevé), si elle vient de la même source que la dernière :
+            # servira à mesurer s'il vaut mieux parier tôt ou juste avant le match
+            pm = previous[mid]
+            if pm.get("odds0") and pm.get("odds0Src") == pm.get("oddsSrc", "feed"):
+                cache[mid]["o0"] = pm["odds0"]
     # Cotes buteurs d'avant-match (figées au coup d'envoi dans « so ») : passent dans le cache à la fin du match
     for mid, m in previous.items():
         so = m.get("so") or scorer_odds(m)

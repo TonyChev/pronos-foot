@@ -1,5 +1,5 @@
-import { initStore, store, onBets, onTransactions, onUser, onSettings, onFunBets, onPlayers, isConfigured } from "./store.js?v=202611291600";
-import { setData, MATCH_MARKETS, TEAM_MARKETS, ALL_MARKETS, MARKETS, SHORT, isScorer, scorerId, isBoost, marketLabel, shortLabel, TARGET_ODDS, MAX_LEGS, MAX_CANDIDATES, MIN_SUGGESTION, matchLegs, findSuggestions, BOOST_MARGIN, BOOST_SAME_MATCH, BOOST_PLAYER_MARGIN, BOOST_GOOD, boostValue, poisson, PRIOR, rate, xrate, blend, freq, freqStats, atMost, estimate, estimateFrom, CALIBRATION, calibrate, UNIBET_MARGIN, unibetProb, doubtful, doubtfulOdds, THRESHOLDS, DEFAULT_THRESHOLDS, YES, MAYBE, level, AVOID, marketLevel, margin, SCORER_CALIBRATION, SCORER_MIN, SCORER_MARGIN, scorerProb } from "./model.js?v=202611291600";
+import { initStore, store, onBets, onTransactions, onUser, onSettings, onFunBets, onPlayers, isConfigured } from "./store.js?v=202612071600";
+import { setData, MATCH_MARKETS, TEAM_MARKETS, ALL_MARKETS, MARKETS, SHORT, isScorer, scorerId, isBoost, marketLabel, shortLabel, TARGET_ODDS, MAX_LEGS, MAX_CANDIDATES, MIN_SUGGESTION, matchLegs, findSuggestions, BOOST_MARGIN, BOOST_SAME_MATCH, BOOST_PLAYER_MARGIN, BOOST_GOOD, boostValue, poisson, PRIOR, rate, xrate, blend, freq, freqStats, atMost, estimate, estimateFrom, CALIBRATION, calibrate, UNIBET_MARGIN, unibetProb, doubtful, doubtfulOdds, THRESHOLDS, DEFAULT_THRESHOLDS, YES, MAYBE, level, AVOID, marketLevel, margin, SCORER_CALIBRATION, SCORER_MIN, SCORER_MARGIN, scorerProb } from "./model.js?v=202612071600";
 
 const STATUS_LABEL = { won: "Gagné", lost: "Perdu", pending: "En cours", void: "Remboursé" };
 const TX_LABEL = { deposit: "Crédit", withdraw: "Retrait", adjust: "Correction du solde" };
@@ -134,7 +134,7 @@ function renderCombos() {
       pour 100 € misés` : ""}. Pour gagner de l'argent, privilégie les cotes boostées ; ces suggestions, à la plus petite mise.</p>
     <p class="bubble">Paris simples des 3 prochains jours à cote proche de 2 (entre 1,80 et 2,30) :
       un pari gagné compense un pari perdu. Pas de combinés : la marge d'Unibet se paierait sur chaque match.
-      Marchés de buts et buteurs, sans les paris
+      Marchés de buts uniquement (les buteurs perdent encore plus), sans les paris
       sur lesquels Unibet est bien moins confiant que moi ; les matchs déjà dans un pari en cours sont exclus.</p>
     </details>
     <div class="combo-sort">

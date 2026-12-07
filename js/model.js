@@ -30,20 +30,15 @@ export const MAX_LEGS = 1;
 export const MAX_CANDIDATES = 40;
 export const MIN_SUGGESTION = 0.45;   // en dessous, le pari perd plus souvent qu'il ne gagne
 
-// Toutes les sélections jouables d'un match : marchés de buts et buteurs, avec mes chances et la cote Unibet
+// Toutes les sélections jouables d'un match (marchés de buts), avec mes chances et la cote Unibet.
+// Pas de buteurs : rejoués sur ~3 700 cotes, ils perdent 41 % (25 % avec au moins 25 % de chances estimées),
+// la marge d'Unibet y est bien plus forte que sur les buts.
 export function matchLegs(m) {
   const est = estimate(m);
   if (!est) return [];
   const home = team(m.h).name, away = team(m.a).name;
-  const legs = ALL_MARKETS.filter((k) => m.odds?.[k] > 1 && !doubtful(m, est, k) && !AVOID.has(k))
+  return ALL_MARKETS.filter((k) => m.odds?.[k] > 1 && !doubtful(m, est, k) && !AVOID.has(k))
     .map((k) => ({ m, k, p: est[k], odds: m.odds[k], label: shortLabel(k, home, away) }));
-  for (const side of ["h", "a"]) {
-    for (const p of m.scorers?.[side] || []) {
-      const prob = scorerProb(m, side, p);
-      if (p.o > 1 && p.g > 0 && prob >= SCORER_MIN) legs.push({ m, k: `sc:${p.id}`, p: prob, odds: p.o, label: `${p.n} buteur` });
-    }
-  }
-  return legs;
 }
 
 // Meilleures suggestions parmi des matchs : paris simples à cote proche de 2, les plus sûrs d'abord, un seul par match
