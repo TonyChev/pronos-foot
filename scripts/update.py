@@ -24,6 +24,8 @@ from datetime import datetime, timedelta, timezone
 from difflib import SequenceMatcher
 from pathlib import Path
 
+import sharp  # prix juste d'après Pinnacle (scripts/sharp.py)
+
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
 CACHE_FILE = DATA / "cache.json"
@@ -906,6 +908,10 @@ def main():
             pm = previous[mid]
             if pm.get("odds0") and pm.get("odds0Src") == pm.get("oddsSrc", "feed"):
                 cache[mid]["o0"] = pm["odds0"]
+    # Prix juste Pinnacle d'avant-match : servira à mesurer si les paris « de valeur » gagnent vraiment
+    for mid, m in previous.items():
+        if m.get("sharp") and mid in cache:
+            cache[mid]["sp"] = {k: m["sharp"][k] for k in ("lh", "la", "p")}
     # Cotes buteurs d'avant-match (figées au coup d'envoi dans « so ») : passent dans le cache à la fin du match
     for mid, m in previous.items():
         so = m.get("so") or scorer_odds(m)
@@ -920,6 +926,7 @@ def main():
     attach_scorers(upcoming, stats, now)
     attach_odds(upcoming, teams, now)
     attach_site_odds(upcoming, teams, now, previous)
+    sharp.attach_sharp(upcoming, teams, previous, now, similarity, log)
     # Une fois le match commencé, on fige les dernières cotes d'avant-match (pas les cotes en direct)
     for m in upcoming:
         if m["started"] and m["id"] in prev_odds:
@@ -954,6 +961,8 @@ def main():
     scorers = {mid: {"g": sorted({g[2] for g in m["g"] if len(g) > 2 and g[2]}), "p": m["p"]}
                for mid, m in cache.items() if m.get("p") and parse_utc(m["t"]) >= now - timedelta(days=PLAYED_DAYS)}
 
+    boosts = get_boosts()
+    sharp.attach_boost_fair(boosts, upcoming, teams, similarity, log)
     out = {
         "generatedAt": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "competitions": [{k: c[k] for k in ("id", "name", "country", "flag")} | {"season": c.get("season")}
@@ -962,7 +971,7 @@ def main():
         "teams": {tid: {"name": teams[tid], "stats": stats[tid]} for tid in involved},
         "results": results,
         "scorers": scorers,
-        "boosts": get_boosts(),
+        "boosts": boosts,
         # Classements (officiels FotMob, sinon recalculés) et forme des équipes des matchs à venir
         "standings": {str(c["id"]): (c.get("table") or computed_table(cache, c["id"], teams)) for c in COMPETITIONS},
         "form": team_form(cache, involved, teams),

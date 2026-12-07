@@ -1,5 +1,5 @@
-import { initStore, store, onBets, onTransactions, onUser, onSettings, onFunBets, onPlayers, isConfigured } from "./store.js?v=202612071600";
-import { setData, MATCH_MARKETS, TEAM_MARKETS, ALL_MARKETS, MARKETS, SHORT, isScorer, scorerId, isBoost, marketLabel, shortLabel, TARGET_ODDS, MAX_LEGS, MAX_CANDIDATES, MIN_SUGGESTION, matchLegs, findSuggestions, BOOST_MARGIN, BOOST_SAME_MATCH, BOOST_PLAYER_MARGIN, BOOST_GOOD, boostValue, poisson, PRIOR, rate, xrate, blend, freq, freqStats, atMost, estimate, estimateFrom, CALIBRATION, calibrate, UNIBET_MARGIN, unibetProb, doubtful, doubtfulOdds, THRESHOLDS, DEFAULT_THRESHOLDS, YES, MAYBE, level, AVOID, marketLevel, margin, SCORER_CALIBRATION, SCORER_MIN, SCORER_MARGIN, scorerProb } from "./model.js?v=202612071600";
+import { initStore, store, onBets, onTransactions, onUser, onSettings, onFunBets, onPlayers, isConfigured } from "./store.js?v=202612071800";
+import { setData, MATCH_MARKETS, TEAM_MARKETS, ALL_MARKETS, MARKETS, SHORT, isScorer, scorerId, isBoost, marketLabel, shortLabel, TARGET_ODDS, MAX_LEGS, MAX_CANDIDATES, MIN_SUGGESTION, matchLegs, findSuggestions, findValueBets, VALUE_MIN, BOOST_MARGIN, BOOST_SAME_MATCH, BOOST_PLAYER_MARGIN, BOOST_GOOD, boostValue, poisson, PRIOR, rate, xrate, blend, freq, freqStats, atMost, estimate, estimateFrom, CALIBRATION, calibrate, UNIBET_MARGIN, unibetProb, doubtful, doubtfulOdds, THRESHOLDS, DEFAULT_THRESHOLDS, YES, MAYBE, level, AVOID, marketLevel, margin, SCORER_CALIBRATION, SCORER_MIN, SCORER_MARGIN, scorerProb } from "./model.js?v=202612071800";
 
 const STATUS_LABEL = { won: "Gagné", lost: "Perdu", pending: "En cours", void: "Remboursé" };
 const TX_LABEL = { deposit: "Crédit", withdraw: "Retrait", adjust: "Correction du solde" };
@@ -28,6 +28,7 @@ const state = {
   lbPeriod: "month",
   betsLoaded: false,       // premier chargement de mes paris reçu (évite des suggestions provisoires)
   combos: [],
+  values: [],              // paris de valeur (cote Unibet au-dessus du prix juste Pinnacle)
   combosOpen: false,       // blocs « Pour le plaisir » et « Cotes boostées » repliés par défaut ;
   boostsOpen: false,       // seul un appui sur leur titre les déplie (jusqu'au prochain chargement de l'app)
   reliability: null,       // résultat de « Fiabilité de mes avis », calculé à la demande
@@ -116,16 +117,39 @@ function renderCombos() {
   const matches = state.data.matches
     .filter((m) => !m.started && !m.finished && new Date(m.t) > Date.now() && days.includes(localDay(new Date(m.t))) && !taken.has(m.id));
   state.combos = findSuggestions(matches);
+  state.values = findValueBets(matches);
   const firstKickoff = (c) => new Date(c.legs[0].m.t).getTime();
   if (comboSort() === "date") state.combos.sort((x, y) => firstKickoff(x) - firstKickoff(y) || y.p - x.p);
   // Plus rien à suggérer (tout est déjà parié, ou rien d'assez sûr) : le bloc disparaît
-  if (!state.combos.length) { $("#combos").innerHTML = ""; return; }
+  if (!state.combos.length && !state.values.length) { $("#combos").innerHTML = ""; return; }
   const dayLabel = (iso) => {
     const i = days.indexOf(localDay(new Date(iso)));
     return i === 0 ? "Auj." : i === 1 ? "Demain" : new Date(iso).toLocaleDateString("fr-FR", { weekday: "short" });
   };
   const mine = realGoalsResult();
-  $("#combos").innerHTML = `<details class="card combos" ${state.combosOpen ? "open" : ""}>
+  const leg = (l) => `<div class="combo-leg">
+        <span class="muted small">${dayLabel(l.m.t)} ${fmtTime(l.m.t)} · ${comp(l.m.c).flag} ${esc(comp(l.m.c).name)}</span>
+        <span><b>${esc(team(l.m.h).name)} – ${esc(team(l.m.a).name)}</b></span>
+        <span>${esc(l.label)} · ${pctSpan(Math.round(l.p * 100))} · cote ${fmtOdds(l.odds)}${l.edge != null ? ` · valeur ${l.edge >= 0 ? "+" : ""}${Math.round(l.edge * 100)} %` : ""}</span>
+      </div>`;
+  const values = state.values.length ? `<details class="card combos values" open>
+    <summary><h2><span>Paris de valeur (${state.values.length})</span><span class="boost-badge">★ prix juste</span></h2></summary>
+    <details class="info"><summary aria-label="Explications">ⓘ Infos</summary>
+      <p class="bubble">La cote Unibet paie plus que le prix juste, calculé d'après Pinnacle (le bookmaker aux cotes les plus justes, marge 2 à 3 %).
+      Avantage d'au moins ${Math.round(VALUE_MIN * 100)} %. Les % sont les chances selon Pinnacle. Des paris rares : la marge d'Unibet (~15 %) les rend exceptionnels.
+      Résultat à surveiller : le calcul (loi de Poisson à partir du 1N2 et du nombre de buts) n'a pas encore d'historique.</p>
+    </details>
+    ${state.values.map((c, i) => `<div class="combo">
+      <div class="combo-title">Pari simple</div>
+      ${c.legs.map(leg).join("")}
+      <div class="combo-foot">
+        <span>Valeur <b>+${Math.round(c.edge * 100)} %</b> · cote <b>${fmtOdds(c.odds)}</b></span>
+        <button class="chip active" data-value="${i}">Au bulletin</button>
+      </div>
+    </div>`).join("")}
+  </details>` : "";
+  if (!state.combos.length) { $("#combos").innerHTML = values; return; }
+  $("#combos").innerHTML = values + `<details class="card combos" ${state.combosOpen ? "open" : ""}>
     <summary><h2><span>Pour le plaisir (${state.combos.length})</span></h2></summary>
     <details class="info"><summary aria-label="Explications">ⓘ Infos</summary>
     <p class="bubble warn">⚠ Pas rentables jusqu'ici. Rejoués sur ~500 matchs avec leur cote Unibet, tous les paris de buts
@@ -144,11 +168,7 @@ function renderCombos() {
     </div>
     ${state.combos.length ? state.combos.map((c, i) => `<div class="combo">
       <div class="combo-title">${c.legs.length > 1 ? `Combiné × ${c.legs.length}` : "Pari simple"}</div>
-      ${c.legs.map((l) => `<div class="combo-leg">
-        <span class="muted small">${dayLabel(l.m.t)} ${fmtTime(l.m.t)} · ${comp(l.m.c).flag} ${esc(comp(l.m.c).name)}</span>
-        <span><b>${esc(team(l.m.h).name)} – ${esc(team(l.m.a).name)}</b></span>
-        <span>${esc(l.label)} · ${pctSpan(Math.round(l.p * 100))} · cote ${fmtOdds(l.odds)}</span>
-      </div>`).join("")}
+      ${c.legs.map(leg).join("")}
       <div class="combo-foot">
         <span>${c.legs.length > 1 ? "Tout passe" : "Passe"} : ${pctSpan(Math.round(c.p * 100))} · cote ≈ <b>${fmtOdds(c.odds)}</b></span>
         <button class="chip active" data-combo="${i}">Au bulletin</button>
@@ -175,7 +195,8 @@ function renderBoosts() {
     <summary><h2><span>Cotes boostées (${boosts.length})</span>${good ? `<span class="boost-badge">★ ${good} à jouer</span>` : ""}</h2></summary>
     <details class="info"><summary aria-label="Explications">ⓘ Infos</summary>
       <p class="bubble">Les seuls paris rentables de l'app : le boost paie plus que le vrai risque, alors que les autres paris paient la marge d'Unibet (~12 %).
-      Seules les offres à valeur positive sont affichées. Valeur estimée d'après le boost et la marge habituelle d'Unibet, sans analyse du match.
+      Seules les offres à valeur positive sont affichées. Valeur calculée d'après le prix juste Pinnacle quand le pari est simple (résultat, BTTS, nombre de buts) et que le match a ses cotes : « (Pinnacle) » à côté des chances.
+      Sinon, estimée d'après la marge habituelle d'Unibet, sans analyse du match.
       Mise conseillée : <b>${fmtEur(suggestedStake())}</b> (dans la limite du plafond Unibet). Le règlement se fait à la main dans Mes paris.</p>
     </details>
     ${boosts.map((b) => `<div class="combo">
@@ -186,7 +207,7 @@ function renderBoosts() {
         <span>${esc(b.text)}</span>
       </div>
       <div class="combo-foot">
-        <span>${fmtOdds(b.before)} → <b>${fmtOdds(b.after)}</b> · chances ≈ ${Math.round(b.p * 100)} % · valeur +${Math.round(b.edge * 100)} %</span>
+        <span>${fmtOdds(b.before)} → <b>${fmtOdds(b.after)}</b> · chances ≈ ${Math.round(b.p * 100)} %${b.sharp ? " (Pinnacle)" : ""} · valeur +${Math.round(b.edge * 100)} %</span>
         <span class="combo-actions">
           <button class="chip decline" data-decline-boost="${b.id}">Pas pour moi</button>
           <button class="chip active" data-boost="${b.id}">J'ai parié</button>
@@ -662,6 +683,7 @@ async function saveBet() {
 
 const marketWon = (k, [hg, ag]) => ({
   btts: hg > 0 && ag > 0, o15: hg + ag >= 2, o25: hg + ag >= 3, h15: hg >= 2, a15: ag >= 2,
+  bttsno: !(hg > 0 && ag > 0), u25: hg + ag <= 2,
 })[k];
 
 function selectionScore(sel) {
@@ -1032,7 +1054,7 @@ const bandLabel = (lo, hi) => (lo === 1 ? `moins de ${fmtDec(hi.toFixed(2))}` : 
 // Arrondi avant de choisir la couleur : un « 0 % » ou « 0,00 € » reste neutre, sans signe
 const roiSpan = (r) => { const p = Math.round(r * 100) || 0; return `<b class="${p > 0 ? "pos" : p < 0 ? "neg" : ""}">${p > 0 ? "+" : ""}${p}%</b>`; };
 const resultSpan = (v) => { const c = cents(v) || 0; return `<span class="${c > 0 ? "pos" : c < 0 ? "neg" : ""}">${c > 0 ? "+" : c < 0 ? "−" : ""}${fmtEur(Math.abs(c))}</span>`; };
-const BET_TYPES = { btts: "BTTS", o15: "+1,5 buts", o25: "+2,5 buts", h15: "Domicile +1,5", a15: "Extérieur +1,5" };
+const BET_TYPES = { btts: "BTTS", o15: "+1,5 buts", o25: "+2,5 buts", h15: "Domicile +1,5", a15: "Extérieur +1,5", bttsno: "BTTS non", u25: "−2,5 buts" };
 
 function betType(b) {
   const mks = b.selections.flatMap((s) => s.markets);
@@ -1242,8 +1264,8 @@ document.addEventListener("click", async (e) => {
     state.slipOdds = null;
     renderSlip();
     renderMatches();
-  } else if (d.combo !== undefined) {
-    const c = state.combos[Number(d.combo)];
+  } else if (d.combo !== undefined || d.value !== undefined) {
+    const c = d.value !== undefined ? state.values[Number(d.value)] : state.combos[Number(d.combo)];
     state.slip.clear();
     c.legs.forEach((l) => state.slip.set(l.m.id, new Set([l.k])));
     state.slipOdds = null;
@@ -1313,6 +1335,7 @@ document.addEventListener("toggle", (e) => {
 document.addEventListener("click", (e) => {
   const details = e.target.closest?.("summary")?.parentElement;
   if (!details?.classList.contains("combos")) return;
+  if (details.classList.contains("values")) return;
   if (details.classList.contains("boosts")) state.boostsOpen = !details.open;
   else state.combosOpen = !details.open;
 }, true);

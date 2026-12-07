@@ -10,8 +10,11 @@ const team = (id) => DATA.teams[id];
 export const MATCH_MARKETS = ["btts", "o15", "o25"];
 export const TEAM_MARKETS = ["h15", "a15"];
 export const ALL_MARKETS = [...MATCH_MARKETS, ...TEAM_MARKETS];
-export const MARKETS = { btts: "Les 2 équipes marquent", o15: "Plus de 1,5 buts", o25: "Plus de 2,5 buts" };
-export const SHORT = { btts: "BTTS", o15: "+1,5 buts", o25: "+2,5 buts" };
+export const MARKETS = { btts: "Les 2 équipes marquent", o15: "Plus de 1,5 buts", o25: "Plus de 2,5 buts",
+  bttsno: "Les 2 équipes ne marquent pas", u25: "Moins de 2,5 buts" };
+export const SHORT = { btts: "BTTS", o15: "+1,5 buts", o25: "+2,5 buts", bttsno: "BTTS non", u25: "−2,5 buts" };
+// Marchés examinés pour les paris de valeur (prix juste Pinnacle connu) : on y ajoute les contraires relevés chez Unibet
+export const VALUE_MARKETS = [...ALL_MARKETS, "bttsno", "u25"];
 // Paris buteur : clé « sc:<id du joueur FotMob> », le nom du joueur est gardé dans la sélection
 export const isScorer = (k) => String(k).startsWith("sc:");
 export const scorerId = (k) => Number(String(k).slice(3));
@@ -33,12 +36,33 @@ export const MIN_SUGGESTION = 0.45;   // en dessous, le pari perd plus souvent q
 // Toutes les sélections jouables d'un match (marchés de buts), avec mes chances et la cote Unibet.
 // Pas de buteurs : rejoués sur ~3 700 cotes, ils perdent 41 % (25 % avec au moins 25 % de chances estimées),
 // la marge d'Unibet y est bien plus forte que sur les buts.
+// Avec le prix juste Pinnacle, ses chances remplacent les miennes : les garde-fous sur mes stats ne servent plus.
 export function matchLegs(m) {
   const est = estimate(m);
   if (!est) return [];
   const home = team(m.h).name, away = team(m.a).name;
-  return ALL_MARKETS.filter((k) => m.odds?.[k] > 1 && !doubtful(m, est, k) && !AVOID.has(k))
-    .map((k) => ({ m, k, p: est[k], odds: m.odds[k], label: shortLabel(k, home, away) }));
+  return ALL_MARKETS.filter((k) => m.odds?.[k] > 1 && (est.sharp || (!doubtful(m, est, k) && !AVOID.has(k))))
+    .map((k) => ({ m, k, p: est[k], odds: m.odds[k], label: shortLabel(k, home, away), edge: est.sharp ? est[k] * m.odds[k] - 1 : null }));
+}
+
+// Paris de valeur : la cote Unibet paie plus que le prix juste Pinnacle (chances Pinnacle × cote Unibet > 1).
+// Les seuls paris de buts qui gagnent sur la durée, s'ils existent : rares, vu la marge d'Unibet (~15 %).
+export const VALUE_MIN = 0.03;   // avantage minimum, pour couvrir l'imprécision du calcul (Poisson)
+export const VALUE_MAX = 0.3;    // au-delà : sûrement une erreur (mauvais match associé, cote figée), pas une affaire
+export const VALUE_MAX_ODDS = 4;
+export const SHARP_MAX_AGE = 24 * 3600e3;  // prix juste trop ancien : les cotes ont pu bouger depuis
+export function findValueBets(matches) {
+  const out = [];
+  for (const m of matches) {
+    const p = m.sharp?.p;
+    if (!p || !m.odds || Date.now() - new Date(m.sharp.at) > SHARP_MAX_AGE) continue;
+    const home = team(m.h).name, away = team(m.a).name;
+    const legs = VALUE_MARKETS.filter((k) => p[k] && m.odds[k] > 1 && m.odds[k] <= VALUE_MAX_ODDS)
+      .map((k) => ({ m, k, p: p[k], odds: m.odds[k], label: shortLabel(k, home, away), edge: p[k] * m.odds[k] - 1 }))
+      .filter((l) => l.edge >= VALUE_MIN && l.edge <= VALUE_MAX).sort((x, y) => y.edge - x.edge);
+    if (legs.length) out.push({ legs: [legs[0]], odds: legs[0].odds, p: legs[0].p, edge: legs[0].edge });
+  }
+  return out.sort((x, y) => y.edge - x.edge);
 }
 
 // Meilleures suggestions parmi des matchs : paris simples à cote proche de 2, les plus sûrs d'abord, un seul par match
@@ -82,6 +106,11 @@ export const BOOST_PLAYER_MARGIN = 0.8;
 export const BOOST_GOOD = 0.08;
 
 export function boostValue(b) {
+  // Prix juste Pinnacle calculé par la collecte (boosts simples : résultat, BTTS, nombre de buts)
+  if (b.fair) {
+    const edge = b.after * b.fair - 1;
+    return { p: b.fair, edge, level: edge >= BOOST_GOOD ? "yes" : "maybe", sharp: true };
+  }
   const each = b.text.match(/chacun des (\d+)/i);
   const legs = each ? Number(each[1]) : 1 + (b.text.match(/\bet\b/gi) || []).length;
   const player = /\b[A-ZÀ-Ý]\.\s?[A-ZÀ-Ý]/.test(b.text);
@@ -123,7 +152,15 @@ export function freqStats(H, A, k) {
 
 export const atMost = (lambda, k) => [...Array(k + 1).keys()].reduce((s, i) => s + poisson(lambda, i), 0);
 
-export function estimate(m) { return estimateFrom(team(m.h).stats, team(m.a).stats, m.odds); }
+// Avec les cotes Pinnacle, leur prix juste remplace mon estimation (mes stats restent dans est.stats)
+export function estimate(m) {
+  const est = estimateFrom(team(m.h).stats, team(m.a).stats, m.odds);
+  if (est && m.sharp?.p) {
+    for (const k of ALL_MARKETS) if (m.sharp.p[k] !== undefined) est[k] = m.sharp.p[k];
+    est.sharp = true;
+  }
+  return est;
+}
 
 // Estimation à partir des stats des 2 équipes (saison, domicile, extérieur) et des cotes Unibet éventuelles.
 // Sert aussi à rejouer mes avis sur les matchs passés (rubrique « Fiabilité de mes avis »).

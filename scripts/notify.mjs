@@ -1,4 +1,4 @@
-// Alertes : un e-mail à chaque nouvelle cote boostée et à chaque nouveau pari « pour le plaisir ».
+// Alertes : un e-mail à chaque nouvelle cote boostée, nouveau pari de valeur (prix juste Pinnacle) et nouveau pari « pour le plaisir ».
 // Lancé par la mise à jour automatique (GitHub Actions) juste après la collecte des données.
 //
 // - Envoi par le compte Gmail du propriétaire, à lui-même. Il faut le secret GitHub GMAIL_APP_PASSWORD
@@ -12,7 +12,7 @@
 // - Rien n'est envoyé entre 22 h et 7 h (heure de Paris) : ces alertes partent au premier passage après 7 h.
 import fs from "node:fs";
 import nodemailer from "nodemailer";
-import { setData, findSuggestions, boostValue, shortLabel } from "../js/model.js";
+import { setData, findSuggestions, findValueBets, boostValue, shortLabel } from "../js/model.js";
 
 const ROOT = new URL("..", import.meta.url);
 const DATA_FILE = new URL("data/matches.json", ROOT);
@@ -84,6 +84,8 @@ const boosts = (data.boosts || []).filter((b) => new Date(b.t) > now)
 // Paris « pour le plaisir » d'aujourd'hui et de demain, pas encore signalés
 const matches = data.matches.filter((m) => !m.started && !m.finished && new Date(m.t) > now && [today, tomorrow].includes(day(m.t))
   && !realTaken.has(String(m.id)));
+// Paris de valeur (cote Unibet au-dessus du prix juste Pinnacle) : signalés en premier
+const values = findValueBets(matches).filter((c) => c.legs.some((l) => !sent[`${l.m.id}:${l.k}`]));
 const fresh = findSuggestions(matches).filter((c) => c.legs.some((l) => !sent[`${l.m.id}:${l.k}`]));
 
 const messages = boosts.map((b) => ({
@@ -91,6 +93,13 @@ const messages = boosts.map((b) => ({
   body: `${when(b.t)} · ${b.text} · valeur +${Math.round(b.edge * 100)} %`,
   keys: [`cb:${b.id}`],
 }));
+if (values.length) {
+  messages.unshift({
+    title: values.length > 1 ? `★ ${values.length} paris de valeur` : "★ Pari de valeur",
+    body: values.slice(0, 5).map((c) => c.legs.map((l) => `${when(l.m.t)} ${team(l.m.h)} – ${team(l.m.a)} : ${l.label} à ${odds(l.odds)} (valeur +${Math.round(l.edge * 100)} %)`).join("")).join("\n"),
+    keys: values.flatMap((c) => c.legs.map((l) => `${l.m.id}:${l.k}`)),
+  });
+}
 if (fresh.length) {
   const line = (c) => c.legs.map((l) => `${when(l.m.t)} ${team(l.m.h)} – ${team(l.m.a)} : ${l.label ?? shortLabel(l.k, team(l.m.h), team(l.m.a))} à ${odds(l.odds)}`).join(" + ");
   messages.push({

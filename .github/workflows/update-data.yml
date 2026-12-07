@@ -35,8 +35,11 @@ jobs:
         if: steps.fresh.outputs.skip != 'true'
         with:
           python-version: "3.12"
-      - name: Collecte (FotMob + cotes Unibet)
+      - name: Collecte (FotMob + cotes Unibet + prix juste Pinnacle)
         if: steps.fresh.outputs.skip != 'true'
+        # ODDS_API_KEY : clé The Odds API (offre gratuite) pour les cotes Pinnacle. Sans ce secret, cette partie est sautée.
+        env:
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
         run: python scripts/update.py
       - uses: actions/setup-node@v4
         if: steps.fresh.outputs.skip != 'true'

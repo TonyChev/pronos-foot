@@ -8,6 +8,7 @@ Suivi de pronostics « Les 2 équipes marquent » et « Plus de 2,5 buts », ave
 |---|---|---|
 | Matchs, résultats, minutes des buts | FotMob (API publique non officielle) | gratuit |
 | Cotes (buts et buteurs) | Pages publiques de unibet.fr, flux Kambi en secours | gratuit |
+| Prix juste (cotes Pinnacle : 1N2 et nombre de buts) | The Odds API, secret GitHub `ODDS_API_KEY` (facultatif) | gratuit (500 crédits/mois, budget réparti sur le mois) |
 | Mise à jour automatique (toutes les heures) | GitHub Actions | gratuit (dépôt public) |
 | Hébergement du site | GitHub Pages | gratuit |
 | Sauvegarde des paris (téléphone + PC) | Firebase Firestore + connexion Google | gratuit (offre Spark) |
