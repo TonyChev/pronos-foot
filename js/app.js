@@ -109,7 +109,8 @@ const comboSort = () => state.settings.comboSort || "p";
 function renderCombos() {
   // Tant que mes paris ne sont pas chargés, on ne sait pas quels matchs exclure : rien plutôt qu'un nombre qui change
   if (!state.betsLoaded) { $("#combos").innerHTML = ""; return; }
-  const days = [0, 1].map((d) => { const x = new Date(); x.setDate(x.getDate() + d); return localDay(x); });
+  // Tous les jours chargés (la mise à jour récupère les matchs des 3 prochains jours)
+  const days = [0, 1, 2, 3].map((d) => { const x = new Date(); x.setDate(x.getDate() + d); return localDay(x); });
   // Matchs déjà joués dans un pari en cours : on ne les repropose pas
   const taken = new Set(state.bets.filter((b) => !isFun(b) && betStatus(b) === "pending").flatMap((b) => b.selections.map((s) => s.matchId)));
   const matches = state.data.matches
@@ -119,7 +120,10 @@ function renderCombos() {
   if (comboSort() === "date") state.combos.sort((x, y) => firstKickoff(x) - firstKickoff(y) || y.p - x.p);
   // Plus rien à suggérer (tout est déjà parié, ou rien d'assez sûr) : le bloc disparaît
   if (!state.combos.length) { $("#combos").innerHTML = ""; return; }
-  const dayLabel = (iso) => (localDay(new Date(iso)) === days[0] ? "Auj." : "Demain");
+  const dayLabel = (iso) => {
+    const i = days.indexOf(localDay(new Date(iso)));
+    return i === 0 ? "Auj." : i === 1 ? "Demain" : new Date(iso).toLocaleDateString("fr-FR", { weekday: "short" });
+  };
   const mine = realGoalsResult();
   $("#combos").innerHTML = `<details class="card combos" ${state.combosOpen ? "open" : ""}>
     <summary><h2><span>Pour le plaisir (${state.combos.length})</span></h2></summary>
@@ -128,7 +132,7 @@ function renderCombos() {
       (BTTS, +1,5, +2,5, équipe +1,5, et leurs contraires) perdent en moyenne 10 à 20 € pour 100 € misés : la marge d'Unibet,
       que mes stats ne parviennent pas à battre${mine ? `. Tes ${mine.n} paris réels hors boosts : ${mine.roi > 0 ? "+" : ""}${Math.round(mine.roi * 100)} €
       pour 100 € misés` : ""}. Pour gagner de l'argent, privilégie les cotes boostées ; ces suggestions, à la plus petite mise.</p>
-    <p class="bubble">Paris simples d'aujourd'hui et de demain à cote proche de 2 (entre 1,80 et 2,30) :
+    <p class="bubble">Paris simples des 3 prochains jours à cote proche de 2 (entre 1,80 et 2,30) :
       un pari gagné compense un pari perdu. Pas de combinés : la marge d'Unibet se paierait sur chaque match.
       Marchés de buts et buteurs, sans les paris
       sur lesquels Unibet est bien moins confiant que moi ; les matchs déjà dans un pari en cours sont exclus.</p>
