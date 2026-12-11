@@ -752,15 +752,18 @@ def find_site_path(path):
     """Unibet renomme parfois la page d'une compétition (404) : on la cherche parmi les liens
     de la page football et de la page du pays, en gardant le nom le plus proche de l'ancien."""
     country = path.split("/")[0]
-    found = set()
+    found, pays = set(), set()
     for url in (SITE, f"{SITE}/{country}"):
         try:
             html = get_html(url)
         except Exception:  # noqa: BLE001
             continue
-        found |= set(re.findall(rf'href="/paris-football/({re.escape(country)}/[a-z0-9-]+)"', html))
+        # Liens relatifs ou absolus, dans le HTML ou dans les données JSON de la page
+        found |= set(re.findall(rf'/paris-football/({re.escape(country)}/[a-z0-9-]+)(?![a-z0-9-])', html))
+        pays.update(re.findall(r'/paris-football/([a-z0-9-]+)/', html))
         time.sleep(SITE_PAUSE)
-    log(f"  page {path} introuvable, pages trouvées pour {country} : {sorted(found) or 'aucune'}")
+    log(f"  page {path} introuvable, pages trouvées pour {country} : {sorted(found) or 'aucune'}"
+        f" (pays affichés : {', '.join(sorted(pays)) or 'aucun'})")
     if not found:
         return None
     slug = path.split("/")[1]
