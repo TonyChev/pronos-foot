@@ -1,5 +1,5 @@
-import { initStore, store, onBets, onTransactions, onUser, onSettings, onFunBets, onPlayers, isConfigured } from "./store.js?v=202612071800";
-import { setData, MATCH_MARKETS, TEAM_MARKETS, ALL_MARKETS, MARKETS, SHORT, isScorer, scorerId, isBoost, marketLabel, shortLabel, TARGET_ODDS, MAX_LEGS, MAX_CANDIDATES, MIN_SUGGESTION, matchLegs, findSuggestions, findValueBets, VALUE_MIN, BOOST_MARGIN, BOOST_SAME_MATCH, BOOST_PLAYER_MARGIN, BOOST_GOOD, boostValue, poisson, PRIOR, rate, xrate, blend, freq, freqStats, atMost, estimate, estimateFrom, CALIBRATION, calibrate, UNIBET_MARGIN, unibetProb, doubtful, doubtfulOdds, THRESHOLDS, DEFAULT_THRESHOLDS, YES, MAYBE, level, AVOID, marketLevel, margin, SCORER_CALIBRATION, SCORER_MIN, SCORER_MARGIN, scorerProb } from "./model.js?v=202612071800";
+import { initStore, store, onBets, onTransactions, onUser, onSettings, onFunBets, onPlayers, isConfigured } from "./store.js?v=202612112044";
+import { setData, MATCH_MARKETS, TEAM_MARKETS, ALL_MARKETS, MARKETS, SHORT, isScorer, scorerId, isBoost, marketLabel, shortLabel, TARGET_ODDS, MAX_LEGS, MAX_CANDIDATES, MIN_SUGGESTION, matchLegs, findSuggestions, findValueBets, VALUE_MIN, BOOST_MARGIN, BOOST_SAME_MATCH, BOOST_PLAYER_MARGIN, BOOST_GOOD, boostValue, poisson, PRIOR, rate, xrate, blend, freq, freqStats, atMost, estimate, estimateFrom, CALIBRATION, calibrate, UNIBET_MARGIN, unibetProb, doubtful, doubtfulOdds, THRESHOLDS, DEFAULT_THRESHOLDS, YES, MAYBE, level, AVOID, marketLevel, margin, SCORER_CALIBRATION, SCORER_MIN, SCORER_MARGIN, scorerProb } from "./model.js?v=202612112044";
 
 const STATUS_LABEL = { won: "Gagné", lost: "Perdu", pending: "En cours", void: "Remboursé" };
 const TX_LABEL = { deposit: "Crédit", withdraw: "Retrait", adjust: "Correction du solde" };
@@ -130,7 +130,7 @@ function renderCombos() {
   const leg = (l) => `<div class="combo-leg">
         <span class="muted small">${dayLabel(l.m.t)} ${fmtTime(l.m.t)} · ${comp(l.m.c).flag} ${esc(comp(l.m.c).name)}</span>
         <span><b>${esc(team(l.m.h).name)} – ${esc(team(l.m.a).name)}</b></span>
-        <span>${esc(l.label)} · ${pctSpan(Math.round(l.p * 100))} · cote ${fmtOdds(l.odds)}${l.edge != null ? ` · valeur ${l.edge >= 0 ? "+" : ""}${Math.round(l.edge * 100)} %` : ""}</span>
+        <span>${esc(l.label)} · ${pctSpan(Math.round(l.p * 100))} · cote ${fmtOdds(l.odds)}${l.m.oddsSrc !== "site" ? ` <span class="feed-odds" title="Cote du flux international, pas encore relevée sur unibet.fr">à vérifier</span>` : ""}${l.edge != null ? ` · valeur ${l.edge >= 0 ? "+" : ""}${Math.round(l.edge * 100)} %` : ""}</span>
       </div>`;
   const values = state.values.length ? `<details class="card combos values" open>
     <summary><h2><span>Paris de valeur (${state.values.length})</span><span class="boost-badge">★ prix juste</span></h2></summary>

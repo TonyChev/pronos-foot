@@ -18,6 +18,7 @@ import re
 import sys
 import time
 import unicodedata
+import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -747,10 +748,39 @@ def attach_odds(upcoming, teams, now):
 # ---------------------------------------------------------------- Site Unibet France
 # Les cotes de ce site sont celles qu'on peut réellement jouer ; elles diffèrent du flux Kambi
 
+def find_site_path(path):
+    """Unibet renomme parfois la page d'une compétition (404) : on la cherche parmi les liens
+    de la page football et de la page du pays, en gardant le nom le plus proche de l'ancien."""
+    country = path.split("/")[0]
+    found = set()
+    for url in (SITE, f"{SITE}/{country}"):
+        try:
+            html = get_html(url)
+        except Exception:  # noqa: BLE001
+            continue
+        found |= set(re.findall(rf'href="/paris-football/({re.escape(country)}/[a-z0-9-]+)"', html))
+        time.sleep(SITE_PAUSE)
+    log(f"  page {path} introuvable, pages trouvées pour {country} : {sorted(found) or 'aucune'}")
+    if not found:
+        return None
+    slug = path.split("/")[1]
+    return max(found, key=lambda p: SequenceMatcher(None, slug, p.split("/")[1]).ratio() + ("j1" in p) * 0.5 * (country == "japon"))
+
+
 def site_links(comp_id):
     """(chemin, équipe domicile, équipe extérieur) des matchs affichés sur la page d'une compétition."""
     path = SITE_PATHS[comp_id]
-    html = get_html(f"{SITE}/{path}")
+    try:
+        html = get_html(f"{SITE}/{path}")
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            raise
+        new = find_site_path(path)
+        if not new or new == path:
+            raise
+        log(f"  nouvelle page Unibet pour la compétition {comp_id} : {new}")
+        path = SITE_PATHS[comp_id] = new
+        html = get_html(f"{SITE}/{path}")
     links = []
     for href in sorted(set(re.findall(rf'href="(/paris-football/{re.escape(path)}/\d+/[^"]+-vs-[^"]+)"', html))):
         home, away = href.rsplit("/", 1)[1].split("-vs-", 1)
@@ -848,6 +878,7 @@ def attach_site_odds(upcoming, teams, now, previous):
             continue
         try:
             if m["c"] not in links:
+                links[m["c"]] = []  # page en échec : on ne la redemande pas pour chaque match
                 links[m["c"]] = site_links(m["c"])
                 time.sleep(SITE_PAUSE)
             home, away = teams[m["h"]], teams[m["a"]]

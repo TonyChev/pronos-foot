@@ -55,7 +55,8 @@ export function findValueBets(matches) {
   const out = [];
   for (const m of matches) {
     const p = m.sharp?.p;
-    if (!p || !m.odds || Date.now() - new Date(m.sharp.at) > SHARP_MAX_AGE) continue;
+    // Cotes du flux international : plus hautes que sur unibet.fr, la « valeur » serait trompeuse
+    if (!p || !m.odds || m.oddsSrc !== "site" || Date.now() - new Date(m.sharp.at) > SHARP_MAX_AGE) continue;
     const home = team(m.h).name, away = team(m.a).name;
     const legs = VALUE_MARKETS.filter((k) => p[k] && m.odds[k] > 1 && m.odds[k] <= VALUE_MAX_ODDS)
       .map((k) => ({ m, k, p: p[k], odds: m.odds[k], label: shortLabel(k, home, away), edge: p[k] * m.odds[k] - 1 }))
