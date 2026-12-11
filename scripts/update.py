@@ -68,7 +68,7 @@ UA = "Mozilla/5.0 (pronos-foot)"
 SITE_PATHS = {
     53: "france/ligue-1-mcdonalds", 47: "angleterre/premier-league", 87: "espagne/laliga", 54: "allemagne/bundesliga-1",
     55: "italie/serie-a", 38: "autriche/d1-autriche", 40: "belgique/d1-belgique", 46: "danemark/d1-danemark",
-    64: "ecosse/d1-ecosse", 130: "etats-unis/mls", 51: "finlande/d1-finlande", 223: "japon/d1-japon",
+    64: "ecosse/d1-ecosse", 130: "etats-unis/mls", 51: "finlande/d1-finlande", 223: "japon/j-league",
     59: "norvege/d1-norvege", 57: "pays-bas/d1-pays-bas", 61: "portugal/liga-portugal", 67: "suede/d1-suede",
     69: "suisse/d1-suisse", 42: "coupes-d-europe/ligue-des-champions",
     73: "coupes-d-europe/ligue-europa", 10216: "coupes-d-europe/ligue-conference",
